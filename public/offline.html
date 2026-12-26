@@ -1,22 +1,22 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SIMKAMAD - Mode Offline</title>
+  <title>SIMKAMAD — Mode Offline</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem; background: #f8fafc; color: #0f172a; }
-    .card { max-width: 460px; margin: 4rem auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.5rem; }
-    h1 { margin: 0 0 0.5rem; font-size: 1.25rem; color: #0f766e; }
-    p { margin: 0 0 1rem; line-height: 1.5; color: #334155; }
-    button { background: #0f766e; color: #fff; border: 0; border-radius: 8px; padding: 0.65rem 1rem; cursor: pointer; }
+    body { font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; display: grid; place-items: center; min-height: 100vh; padding: 1.5rem; }
+    .card { max-width: 28rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 1.5rem; }
+    h1 { font-size: 1.125rem; margin: 0 0 0.5rem; color: #047857; }
+    p { font-size: 0.9rem; line-height: 1.5; color: #475569; margin: 0 0 1rem; }
+    button { background: #047857; color: #fff; border: 0; border-radius: 0.5rem; padding: 0.6rem 1rem; font-size: 0.875rem; cursor: pointer; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>SIMKAMAD — Koneksi Terputus</h1>
-    <p>Halaman belum sempat di-cache. Data di IndexedDB tetap aman, dan antrean sinkronisasi akan diproses saat online.</p>
-    <button onclick="location.reload()">Coba Muat Ulang</button>
+    <h1>Koneksi Internet Tidak Tersedia</h1>
+    <p>Halaman ini belum ada di cache lokal. Data yang sudah tersimpan di IndexedDB tetap aman, dan antrean sinkronisasi akan dikirim otomatis saat online kembali.</p>
+    <button onclick="location.reload()">Muat Ulang</button>
   </div>
 </body>
 </html>
