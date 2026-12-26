@@ -30,3 +30,35 @@ export async function getPendingQueue() {
 export async function markQueueStatus(localSeq, status) {
   await db.sync_queue.update(localSeq, { sync_status: status });
 }
+
+export const SYNC_STATUS = Object.freeze({
+  PENDING: 'pending',
+  PROCESSING: 'processing',
+  SYNCED: 'synced',
+  FAILED: 'failed',
+  CONFLICT: 'conflict'
+});
+
+export async function markQueueSynced(localSeq) {
+  return markQueueStatus(localSeq, SYNC_STATUS.SYNCED);
+}
+
+export async function markQueueFailed(localSeq, _reason = null) {
+  return markQueueStatus(localSeq, SYNC_STATUS.FAILED);
+}
+
+export const SYNC_STATUS = Object.freeze({
+  PENDING: 'pending',
+  PROCESSING: 'processing',
+  SYNCED: 'synced',
+  FAILED: 'failed',
+  CONFLICT: 'conflict'
+});
+
+export async function markQueueSynced(localSeq) {
+  return markQueueStatus(localSeq, SYNC_STATUS.SYNCED);
+}
+
+export async function markQueueFailed(localSeq, _reason = null) {
+  return markQueueStatus(localSeq, SYNC_STATUS.FAILED);
+}
