@@ -1,5 +1,5 @@
 export const DB_NAME = 'simkamad_db';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 export const STORES_V1 = {
   madrasahs: 'id, nsm, npsn, madrasah_id, updated_at, sync_status',
@@ -27,4 +27,9 @@ export const STORES_V3 = {
   ...STORES_V2,
   assets: 'id, madrasah_id, asset_code, category_id, condition, updated_at, deleted_at, sync_status',
   attendances: 'id, madrasah_id, session_id, person_type, person_id, date, status, updated_at, deleted_at, sync_status'
+};
+
+export const STORES_V4 = {
+  ...STORES_V3,
+  meetings: 'id, madrasah_id, meeting_date, location, updated_at, deleted_at, sync_status'
 };
