@@ -1,8 +1,9 @@
 import Dexie from 'dexie';
-import { DB_NAME, DB_VERSION, STORES_V1 } from './schema';
+import { DB_NAME } from './schema';
+import { applyDexieMigrations } from './migrations';
 
 export const db = new Dexie(DB_NAME);
-db.version(DB_VERSION).stores(STORES_V1);
+applyDexieMigrations(db);
 
 export async function requestPersistentStorage() {
   if (navigator.storage && navigator.storage.persist) {
@@ -19,4 +20,9 @@ export function getDeviceId() {
     localStorage.setItem(KEY, id);
   }
   return id;
+}
+
+export function clearLocalSession() {
+  localStorage.removeItem('simkamad_offline_token');
+  localStorage.removeItem('simkamad_server_cursor');
 }

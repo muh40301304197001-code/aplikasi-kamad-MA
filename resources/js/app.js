@@ -1,5 +1,6 @@
 import './bootstrap';
-import { db, requestPersistentStorage } from './db/database';
+import { db, requestPersistentStorage, clearLocalSession } from './db/database';
+import { pushPendingChanges } from './sync/sync-engine';
 
 function updateNetworkBadge() {
   const online = navigator.onLine;
@@ -9,12 +10,25 @@ function updateNetworkBadge() {
   el.dataset.state = online ? 'online' : 'offline';
 }
 
-window.addEventListener('online', updateNetworkBadge);
+async function tryAutoSync() {
+  if (!navigator.onLine) return;
+  try {
+    await pushPendingChanges();
+  } catch (err) {
+    console.warn('Sinkronisasi tertunda:', err.message);
+  }
+}
+
+window.addEventListener('online', () => {
+  updateNetworkBadge();
+  tryAutoSync();
+});
 window.addEventListener('offline', updateNetworkBadge);
 
 document.addEventListener('DOMContentLoaded', async () => {
   updateNetworkBadge();
   await requestPersistentStorage();
+  await tryAutoSync();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch((err) => {
@@ -24,3 +38,4 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 window.simkamadDb = db;
+window.simkamadClearSession = clearLocalSession;
