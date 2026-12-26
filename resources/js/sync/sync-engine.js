@@ -1,154 +1,140 @@
-import { db, getDeviceId } from '../db/database';
-import { getPendingQueue, markQueueSynced, markQueueFailed, SYNC_STATUS } from './sync-queue';
-import { recordConflict } from './conflict-handler';
+import { db } from '../db/database';
+import { SYNC_STATUS, getPendingQueue } from './sync-queue';
 
-const CURSOR_KEY = 'sync_server_cursor';
-
-async function getCursor() {
-  const row = await db.settings.get(CURSOR_KEY);
-  return row?.value ?? null;
+function makeBatchId() {
+    return globalThis.crypto?.randomUUID
+        ? crypto.randomUUID()
+        : `batch-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-async function setCursor(cursor) {
-  if (!cursor) return;
-  await db.settings.put({
-    key: CURSOR_KEY,
-    value: cursor,
-    updated_at: new Date().toISOString()
-  });
-}
-
-export async function pushPendingChanges({ madrasahId, token = null, apiBase = '/api' }) {
-  if (!navigator.onLine) {
-    return { skipped: true, reason: 'offline' };
-  }
-
-  const pending = await getPendingQueue();
-  if (!pending.length) {
-    return { pushed: 0, conflicts: 0 };
-  }
-
-  const batchId = crypto.randomUUID();
-  const deviceId = getDeviceId();
-  const headers = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    'Idempotency-Key': batchId,
-    'X-Device-Id': deviceId
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const changes = pending.map((item) => ({
-    entity: item.entity_type,
-    id: item.entity_id,
-    operation: item.operation,
-    version: item.version || 1,
-    data: item.payload || {}
-  }));
-
-  const response = await fetch(`${apiBase}/sync/push`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      device_id: deviceId,
-      batch_id: batchId,
-      madrasah_id: madrasahId,
-      changes
-    })
-  });
-
-  if (!response.ok) {
-    for (const item of pending) {
-      await markQueueFailed(item.local_seq, `HTTP ${response.status}`);
+export async function pushPendingChanges({
+    deviceId = 'web-client',
+    endpoint = '/api/sync/push',
+    headers = {},
+} = {}) {
+    if (!navigator.onLine) {
+        return { ok: false, reason: 'offline', pushed: 0 };
     }
-    throw new Error(`Sync push gagal (HTTP ${response.status})`);
-  }
 
-  const result = await response.json();
-  const conflictIds = new Set((result.conflicts || []).map((c) => c.id));
+    const queue = typeof getPendingQueue === 'function' ? await getPendingQueue() : [];
+    if (!queue.length) {
+        return { ok: true, pushed: 0, conflicts: [] };
+    }
 
-  for (const item of pending) {
-    if (conflictIds.has(item.entity_id)) {
-      const serverConflict = (result.conflicts || []).find((c) => c.id === item.entity_id);
-      await recordConflict({
-        entityType: item.entity_type,
-        entityId: item.entity_id,
-        localVersion: item.version || 1,
-        serverVersion: serverConflict?.server_version ?? item.version ?? 1,
-        localPayload: item.payload || {},
-        serverPayload: serverConflict?.server_data || {},
-        queueLocalSeq: item.local_seq
-      });
-    } else {
-      await markQueueSynced(item.local_seq);
-      if (db[item.entity_type]?.get) {
-        const current = await db[item.entity_type].get(item.entity_id);
-        if (current) {
-          await db[item.entity_type].put({
-            ...current,
-            sync_status: SYNC_STATUS.SYNCED
-          });
+    const batchId = makeBatchId();
+    const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': batchId,
+            ...headers,
+        },
+        body: JSON.stringify({
+            device_id: deviceId,
+            batch_id: batchId,
+            changes: queue,
+        }),
+    });
+
+    if (!res.ok) {
+        throw new Error(`Push sinkronisasi gagal (HTTP ${res.status}).`);
+    }
+
+    const result = await res.json();
+    const queueTable = db.table('sync_queue');
+    const conflictsTable = db.table('sync_conflicts');
+
+    const acceptedIds = new Set(result.accepted_ids ?? []);
+    for (const id of acceptedIds) {
+        await queueTable.update(id, {
+            sync_status: SYNC_STATUS?.SYNCED ?? 'Tersinkron',
+            synced_at: new Date().toISOString(),
+        });
+    }
+
+    const conflicts = Array.isArray(result.conflicts) ? result.conflicts : [];
+    for (const conflict of conflicts) {
+        await conflictsTable.put({
+            id: conflict.id ?? makeBatchId(),
+            entity_type: conflict.entity,
+            entity_id: conflict.entity_id,
+            local_version: conflict.local_version,
+            server_version: conflict.server_version,
+            local_payload: conflict.local_payload ?? null,
+            server_payload: conflict.server_payload ?? null,
+            status: 'pending',
+            detected_at: new Date().toISOString(),
+        });
+        if (conflict.queue_id) {
+            await queueTable.update(conflict.queue_id, {
+                sync_status: SYNC_STATUS?.CONFLICT ?? 'Konflik',
+            });
         }
-      }
     }
-  }
 
-  if (result.server_cursor) {
-    await setCursor(result.server_cursor);
-  }
-
-  return {
-    batch_id: batchId,
-    accepted: result.accepted ?? 0,
-    conflicts: (result.conflicts || []).length,
-    server_cursor: result.server_cursor ?? null
-  };
+    return {
+        ok: true,
+        batch_id: batchId,
+        pushed: acceptedIds.size,
+        conflicts,
+        server_cursor: result.server_cursor ?? null,
+    };
 }
 
-export async function pullServerChanges({ madrasahId, token = null, apiBase = '/api' }) {
-  if (!navigator.onLine) {
-    return { skipped: true, reason: 'offline' };
-  }
-
-  const cursor = await getCursor();
-  const params = new URLSearchParams({ madrasah_id: madrasahId });
-  if (cursor) params.set('cursor', cursor);
-
-  const headers = {
-    'Accept': 'application/json',
-    'X-Device-Id': getDeviceId()
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const response = await fetch(`${apiBase}/sync/pull?${params.toString()}`, { headers });
-  if (!response.ok) {
-    throw new Error(`Sync pull gagal (HTTP ${response.status})`);
-  }
-
-  const result = await response.json();
-  const changes = Array.isArray(result.changes) ? result.changes : [];
-
-  for (const ch of changes) {
-    const table = db[ch.entity_type];
-    if (!table) continue;
-
-    const payload = typeof ch.payload === 'string' ? JSON.parse(ch.payload) : (ch.payload || {});
-    if (ch.operation === 'delete') {
-      await table.delete(ch.entity_id);
-    } else {
-      await table.put({
-        ...payload,
-        id: ch.entity_id,
-        madrasah_id: ch.madrasah_id,
-        version: ch.version,
-        sync_status: SYNC_STATUS.SYNCED
-      });
+export async function pullServerChanges({
+    cursor = null,
+    endpoint = '/api/sync/pull',
+    headers = {},
+} = {}) {
+    if (!navigator.onLine) {
+        return { ok: false, reason: 'offline', applied: 0 };
     }
-  }
 
-  if (result.server_cursor) {
-    await setCursor(result.server_cursor);
-  }
+    const url = new URL(endpoint, window.location.origin);
+    if (cursor) url.searchParams.set('cursor', cursor);
 
-  return { pulled: changes.length, server_cursor: result.server_cursor ?? null };
+    const res = await fetch(url.toString(), {
+        headers: { Accept: 'application/json', ...headers },
+    });
+    if (!res.ok) {
+        throw new Error(`Pull sinkronisasi gagal (HTTP ${res.status}).`);
+    }
+
+    const data = await res.json();
+    const changes = Array.isArray(data.changes) ? data.changes : [];
+    const availableStores = new Set(db.tables.map((t) => t.name));
+    let applied = 0;
+
+    for (const item of changes) {
+        if (!availableStores.has(item.entity) || !item.record) continue;
+        const table = db.table(item.entity);
+        const existing = await table.get(item.record.id);
+
+        if (existing && (existing.version ?? 0) > (item.record.version ?? 0)) {
+            await db.table('sync_conflicts').put({
+                id: makeBatchId(),
+                entity_type: item.entity,
+                entity_id: item.record.id,
+                local_version: existing.version,
+                server_version: item.record.version,
+                local_payload: existing,
+                server_payload: item.record,
+                status: 'pending',
+                detected_at: new Date().toISOString(),
+            });
+            continue;
+        }
+
+        await table.put({
+            ...item.record,
+            sync_status: SYNC_STATUS?.SYNCED ?? 'Tersinkron',
+        });
+        applied += 1;
+    }
+
+    return {
+        ok: true,
+        applied,
+        server_cursor: data.server_cursor ?? cursor,
+    };
 }
