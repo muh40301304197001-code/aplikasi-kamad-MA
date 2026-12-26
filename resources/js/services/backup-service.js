@@ -76,3 +76,33 @@ export async function restoreLocalBackup(backupPayload, { overwrite = false } = 
     manifest_created_at: manifest.created_at
   };
 }
+
+export async function pushBackupManifestToServer(manifest, { token = null, apiBase = '/api' } = {}) {
+  if (!navigator.onLine) {
+    return { skipped: true, reason: 'offline' };
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-Device-Id': manifest.device_id || getDeviceId()
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(`${apiBase}/backup`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      madrasah_id: manifest.madrasah_id,
+      device_id: manifest.device_id || getDeviceId(),
+      checksum_sha256: manifest.checksum_sha256,
+      total_records: manifest.total_records
+    })
+  });
+
+  if (!response.ok) {
+    throw new Error(`Upload manifest backup gagal (HTTP ${response.status})`);
+  }
+
+  return response.json();
+}
