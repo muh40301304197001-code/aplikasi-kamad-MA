@@ -1,5 +1,5 @@
 export const DB_NAME = 'simkamad_db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export const STORES_V1 = {
   madrasahs: 'id, nsm, npsn, madrasah_id, updated_at, sync_status',
@@ -14,4 +14,11 @@ export const STORES_V1 = {
   sync_queue: '++local_seq, id, entity_type, entity_id, operation, version, device_id, sync_status, created_at',
   sync_conflicts: 'id, entity_type, entity_id, status, detected_at',
   settings: 'key, updated_at'
+};
+
+export const STORES_V2 = {
+  ...STORES_V1,
+  academic_years: 'id, madrasah_id, name, is_active, updated_at, deleted_at, sync_status',
+  subjects: 'id, madrasah_id, code, name, updated_at, deleted_at, sync_status',
+  schedules: 'id, madrasah_id, academic_year_id, classroom_id, employee_id, day, updated_at, deleted_at, sync_status'
 };
