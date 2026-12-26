@@ -1,41 +1,38 @@
 import './bootstrap';
-import { db, requestPersistentStorage, clearLocalSession } from './db/database';
-import { pushPendingChanges } from './sync/sync-engine';
+import { SYNC_STATUS, getPendingQueue } from './sync/sync-queue';
 
 function updateNetworkBadge() {
-  const online = navigator.onLine;
-  const el = document.getElementById('simkamad-net-status');
-  if (!el) return;
-  el.textContent = online ? 'Online' : 'Offline siap';
-  el.dataset.state = online ? 'online' : 'offline';
+    const badge = document.getElementById('net-status-badge');
+    if (!badge) return;
+    const online = navigator.onLine;
+    badge.textContent = online ? 'Online' : 'Offline';
+    badge.className = online
+        ? 'text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800'
+        : 'text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
 }
 
-async function tryAutoSync() {
-  if (!navigator.onLine) return;
-  try {
-    await pushPendingChanges();
-  } catch (err) {
-    console.warn('Sinkronisasi tertunda:', err.message);
-  }
+async function updateQueueCount() {
+    const el = document.getElementById('sync-queue-count');
+    if (!el || typeof getPendingQueue !== 'function') return;
+    try {
+        const pending = await getPendingQueue();
+        const count = Array.isArray(pending) ? pending.length : 0;
+        el.textContent = `Antrean: ${count} (${SYNC_STATUS?.PENDING ?? 'Menunggu'})`;
+    } catch {
+        el.textContent = 'Antrean: 0';
+    }
 }
 
 window.addEventListener('online', () => {
-  updateNetworkBadge();
-  tryAutoSync();
+    updateNetworkBadge();
+    updateQueueCount();
 });
 window.addEventListener('offline', updateNetworkBadge);
 
-document.addEventListener('DOMContentLoaded', async () => {
-  updateNetworkBadge();
-  await requestPersistentStorage();
-  await tryAutoSync();
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
-      console.error('SW gagal didaftarkan:', err);
-    });
-  }
+document.addEventListener('DOMContentLoaded', () => {
+    updateNetworkBadge();
+    updateQueueCount();
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
 });
-
-window.simkamadDb = db;
-window.simkamadClearSession = clearLocalSession;
