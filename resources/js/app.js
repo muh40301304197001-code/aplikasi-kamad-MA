@@ -1,5 +1,8 @@
 import './bootstrap';
 import { SYNC_STATUS, getPendingQueue } from './sync/sync-queue';
+import { pushPendingChanges, pullServerChanges } from './sync/sync-engine';
+
+let isSyncing = false;
 
 function updateNetworkBadge() {
     const badge = document.getElementById('net-status-badge');
@@ -23,9 +26,32 @@ async function updateQueueCount() {
     }
 }
 
+export async function runSyncCycle() {
+    if (isSyncing || !navigator.onLine) return;
+    isSyncing = true;
+    const btn = document.getElementById('btn-sync-now');
+    if (btn) btn.disabled = true;
+
+    try {
+        await pushPendingChanges();
+        const cursor = localStorage.getItem('simkamad_sync_cursor') || null;
+        const pulled = await pullServerChanges({ cursor });
+        if (pulled?.server_cursor) {
+            localStorage.setItem('simkamad_sync_cursor', pulled.server_cursor);
+        }
+    } catch (err) {
+        console.warn('Sinkronisasi tertunda:', err?.message ?? err);
+    } finally {
+        isSyncing = false;
+        if (btn) btn.disabled = false;
+        await updateQueueCount();
+    }
+}
+
 window.addEventListener('online', () => {
     updateNetworkBadge();
     updateQueueCount();
+    runSyncCycle();
 });
 window.addEventListener('offline', updateNetworkBadge);
 
@@ -34,5 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
     updateQueueCount();
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    const btn = document.getElementById('btn-sync-now');
+    if (btn) {
+        btn.addEventListener('click', () => runSyncCycle());
     }
 });
